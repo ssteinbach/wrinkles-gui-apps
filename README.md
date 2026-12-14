@@ -14,13 +14,8 @@ turn builds `../LabGL` and `../MeshulaLab`.
 
 ## Port status
 
-| app                          | status                                   |
-|------------------------------|------------------------------------------|
-| `otio-space-visualizer`      | ported (phase 1)                         |
-| `curvet`                     | phase 2: still imports `zgui_cimgui_implot_sokol`, not built |
-| `transformation-visualizer`  | phase 2, not built                       |
-| `wrinkles-visual-debugger`   | phase 2, not built                       |
-| `sokol-test`                 | phase 2: only tested the sokol backend; decide whether to keep |
+Currently only otio-space-visualizer is up to date.  The rest will probably be
+pruned or rebuilt.
 
 ## Building and running
 
