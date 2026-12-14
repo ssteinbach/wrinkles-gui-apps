@@ -1,8 +1,8 @@
 # wrinkles-gui-apps
 
-GUI visualizers and debuggers for [wrinkles](../../../Documents/workspace/wrinkles),
+GUI visualizers and debuggers for [wrinkles](https://github.com/meshula/wrinkles),
 being ported from `zgui_cimgui_implot_sokol` to
-[Studiola-Zig](../Studiola-Zig) (RGFW/LabGL window, shared ImGui, MeshulaLab
+[Studiola-Zig](https://github.com/ssteinbach/Studiola-Zig) (RGFW/LabGL window, shared ImGui, MeshulaLab
 orchestrator). Each app is its own executable that hands a
 `Studiola.Activity` to `Studiola.app_wrapper.main`.
 
