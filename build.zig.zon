@@ -1,0 +1,20 @@
+.{
+    .name = .wrinkles_gui_apps,
+    .version = "0.0.1",
+    .fingerprint = 0x33ef620815782df8, // Changing this has security and trust implications.
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .wrinkles = .{
+            .path = "../../../Documents/workspace/wrinkles",
+        },
+        .studiola = .{
+            .path = "../Studiola-Zig",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "README.md",
+    },
+}
