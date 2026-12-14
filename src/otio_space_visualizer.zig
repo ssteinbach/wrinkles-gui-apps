@@ -65,6 +65,9 @@ const STATE = struct {
             
             /// Text label for the mapping curve
             label: [:0]const u8,
+
+            /// index into the projection builder's mappings
+            mapping_index: usize,
         }
     ) = .empty;
 
@@ -82,6 +85,12 @@ const STATE = struct {
     var label_strings: std.ArrayList([]u8) = .empty;
 
     var maybe_hovered_interval: ?usize = null;
+
+    /// per mapping: is it active in the hovered interval (see
+    /// `refresh_hovered_mappings`); empty when no interval is hovered
+    var hovered_mappings: []bool = &.{};
+    /// the interval `hovered_mappings` was computed for
+    var maybe_hovered_mappings_for: ?usize = null;
 
     var options: struct {
         show_discrete_input_spaces: enum (u4) {
@@ -405,6 +414,44 @@ fn table_fill_row(
     }
 }
 
+fn free_hovered_mappings(
+    allocator: std.mem.Allocator,
+) void
+{
+    if (STATE.hovered_mappings.len > 0)
+    {
+        allocator.free(STATE.hovered_mappings);
+    }
+    STATE.hovered_mappings = &.{};
+    STATE.maybe_hovered_mappings_for = null;
+}
+
+/// Recomputes `STATE.hovered_mappings` (which mappings are active in the
+/// hovered interval) when the hovered interval has changed.
+fn refresh_hovered_mappings(
+    allocator: std.mem.Allocator,
+    builder: otio.TemporalProjectionBuilder,
+) !void
+{
+    if (STATE.maybe_hovered_interval == STATE.maybe_hovered_mappings_for)
+    {
+        return;
+    }
+    free_hovered_mappings(allocator);
+
+    const interval_ind = STATE.maybe_hovered_interval orelse return;
+
+    const flags = try allocator.alloc(bool, builder.mappings.len);
+    @memset(flags, false);
+    for (builder.intervals.items(.mapping_index)[interval_ind])
+        |mapping_ind|
+    {
+        flags[mapping_ind] = true;
+    }
+    STATE.hovered_mappings = flags;
+    STATE.maybe_hovered_mappings_for = interval_ind;
+}
+
 /// Frees every label string; the slices that pointed at them are invalid
 /// afterwards.
 fn free_label_strings(
@@ -499,6 +546,7 @@ fn fill_topdown_point_buffers(
 
     free_label_strings(allocator);
     slices.deinit(allocator);
+    free_hovered_mappings(allocator);
 
     points.* = .empty;
     slices.* = .empty;
@@ -520,6 +568,11 @@ fn fill_topdown_point_buffers(
 
     const interval_slice =  builder.intervals.slice();
     const mapping_slice = builder.mappings.slice();
+
+    // a mapping is active over many intervals but is one curve: plot it once
+    const mapping_done = try allocator.alloc(bool, mapping_slice.len);
+    defer allocator.free(mapping_done);
+    @memset(mapping_done, false);
 
     // labels depend only on the destination node, and many (interval,
     // mapping) pairs share one
@@ -543,6 +596,7 @@ fn fill_topdown_point_buffers(
             discrete_indedx_range: ?[2]usize,
             label: [:0]const u8,
             domain: otio.Domain,
+            mapping_index: usize,
         },
     ) = .empty;
     defer slice_indices.deinit(allocator);
@@ -557,6 +611,12 @@ fn fill_topdown_point_buffers(
         for (mapping_indices)
             |mapping_ind|
         {
+            if (mapping_done[mapping_ind])
+            {
+                continue;
+            }
+            mapping_done[mapping_ind] = true;
+
             const mapping = mapping_slice.items(.mapping)[mapping_ind];
             const ref_ind = mapping_slice.items(.destination)[mapping_ind];
             const dst = builder.tree.nodes.get(ref_ind);
@@ -660,6 +720,7 @@ fn fill_topdown_point_buffers(
                                     },
                                     .label = label,
                                     .domain = domain,
+                                    .mapping_index = mapping_ind,
                                 },
                             );
                             emitted = true;
@@ -676,6 +737,7 @@ fn fill_topdown_point_buffers(
                                 .discrete_indedx_range = null,
                                 .label = label,
                                 .domain = .{ .picture = undefined },
+                                .mapping_index = mapping_ind,
                             },
                         );
                     }
@@ -755,6 +817,7 @@ fn fill_topdown_point_buffers(
                                         dst,
                                     ),
                                     .domain = domain,
+                                    .mapping_index = mapping_ind,
                                 },
                             );
                         }
@@ -775,7 +838,8 @@ fn fill_topdown_point_buffers(
         slice_indices.items(.end),
         slice_indices.items(.discrete_indedx_range),
         slice_indices.items(.label),
-    ) |start, end, discrete_indices, label|
+        slice_indices.items(.mapping_index),
+    ) |start, end, discrete_indices, label, mapping_index|
     {
         try slices.append(
             allocator,
@@ -787,6 +851,7 @@ fn fill_topdown_point_buffers(
                     points.items(.y)[di[0]..di[1]],
                 } else null,
                 .label = label,
+                .mapping_index = mapping_index,
             },
         );
     }
@@ -1681,7 +1746,6 @@ fn draw_ui(
                         },
                     );
 
-                    _ = zgui.tableSetColumnIndex(0);
                     inline for (
                         &[_] []const u8{
                             "Node Name",
@@ -1689,30 +1753,42 @@ fn draw_ui(
                             "Source",
                             "Destination",
                         },
-                    ) |key|
+                        0..,
+                    ) |key, col|
                     {
+                        _ = zgui.tableSetColumnIndex(col);
                         zgui.textUnformatted(key);
-                        _ = zgui.tableNextColumn();
                     }
-
-                    _ = zgui.tableSetColumnIndex(0);
 
                     const slices = STATE.slices.slice();
                     const labels = slices.items(.label);
-                    for (labels)
-                        |name|
+
+                    // only lay out the visible rows
+                    var clipper = zgui.ListClipper.init();
+                    clipper.begin(@intCast(labels.len), null);
+                    defer clipper.end();
+                    while (clipper.step())
                     {
-                        zgui.textUnformatted(name);
-                        _ = zgui.tableNextColumn();
+                        for (
+                            @as(usize, @intCast(clipper.DisplayStart))
+                            ..
+                            @as(usize, @intCast(clipper.DisplayEnd))
+                        ) |row|
+                        {
+                            zgui.tableNextRow(.{});
 
-                        zgui.textUnformatted("View");
-                        _ = zgui.tableNextColumn();
+                            _ = zgui.tableSetColumnIndex(0);
+                            zgui.textUnformatted(labels[row]);
 
-                        zgui.textUnformatted("Set Source");
-                        _ = zgui.tableNextColumn();
+                            _ = zgui.tableSetColumnIndex(1);
+                            zgui.textUnformatted("View");
 
-                        zgui.textUnformatted("Set Dest");
-                        _ = zgui.tableNextColumn();
+                            _ = zgui.tableSetColumnIndex(2);
+                            zgui.textUnformatted("Set Source");
+
+                            _ = zgui.tableSetColumnIndex(3);
+                            zgui.textUnformatted("Set Dest");
+                        }
                     }
                 }
             }
@@ -2136,18 +2212,22 @@ fn draw_ui(
                                 },
                             );
 
+                            try refresh_hovered_mappings(allocator, builder);
+
                             const slices = STATE.slices.slice();
                             for (
                                 slices.items(.xs),
                                 slices.items(.ys),
                                 slices.items(.discrete_points),
                                 slices.items(.label),
-                                0..
-                            ) |xs, ys, maybe_d_xys, label, ind|
+                                slices.items(.mapping_index),
+                            ) |xs, ys, maybe_d_xys, label, mapping_ind|
                             {
+                                // highlight the mappings active in the
+                                // hovered interval
                                 const hovered_interval = (
-                                    STATE.maybe_hovered_interval != null
-                                    and STATE.maybe_hovered_interval == ind
+                                    STATE.hovered_mappings.len > 0
+                                    and STATE.hovered_mappings[mapping_ind]
                                 );
 
                                 zplot.plotLine(
@@ -2422,6 +2502,7 @@ fn cleanup (
     }
 
     free_label_strings(STATE.allocator);
+    free_hovered_mappings(STATE.allocator);
     slices.deinit(STATE.allocator);
 
     if (STATE.maybe_proj_builder)
