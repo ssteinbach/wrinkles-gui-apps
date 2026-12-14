@@ -467,6 +467,9 @@ fn free_label_strings(
     STATE.label_strings = .empty;
 }
 
+/// More plotted mappings than this and the plot has no legend.
+const MAX_LEGEND_ENTRIES = 100;
+
 /// Which label a destination node gets.
 const LabelKind = enum {
     /// the path of parents down to the destination (continuous mappings)
@@ -2100,7 +2103,14 @@ fn draw_ui(
                             .{ 
                                 .w = -1.0,
                                 .h = -1.0,
-                                .flags = .{ .equal = true },
+                                .flags = .{
+                                    .equal = true,
+                                    // a legend entry per mapping is unreadable
+                                    // and costs ~8ms/frame at 33k mappings
+                                    .no_legend = (
+                                        STATE.slices.len > MAX_LEGEND_ENTRIES
+                                    ),
+                                },
                             },
                         )
                     )
