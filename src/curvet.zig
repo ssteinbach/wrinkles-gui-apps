@@ -495,6 +495,10 @@ fn plot_point(
         .{
             .xv = &.{pt.in.as(f32)},
             .yv = &.{pt.out.as(f32)},
+            // an explicit marker: with `.auto`, ImPlot picks the next marker
+            // from a counter whenever an item's marker is unset, which can
+            // change the shape from frame to frame (see plot_control_points)
+            .marker = .circle,
             .marker_size = size,
         }
     );
@@ -545,6 +549,7 @@ fn plot_knots(
             .{
                 .xv = knots_xv,
                 .yv = knots_yv,
+                .marker = .square,
                 .marker_size = 20,
             }
         );
@@ -617,12 +622,17 @@ fn plot_control_points(
             }
         );
 
+        // The line above shares this label, so it shares the plot item: the
+        // line resets the item's marker to none every frame, and an `.auto`
+        // marker here would then take the next shape from ImPlot's counter
+        // every frame (the markers cycled).  Name the shape instead.
         zgui.plot.plotScatter(
             name_,
             f32,
             .{
                 .xv = knots_xv,
                 .yv = knots_yv,
+                .marker = .diamond,
                 .marker_size = 20,
             }
         );

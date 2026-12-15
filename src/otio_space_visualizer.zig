@@ -1071,6 +1071,10 @@ fn draw_hover_extras(
             {
                 var xs: [1]f64 = .{ mouse_pos[0] };
                 var ys: [1]f64 = .{ dest_time.as(f64) }; 
+                // The two lines above share this label, so they share the plot
+                // item and reset its marker to none every frame; an `.auto`
+                // marker would then take ImPlot's next shape every frame (the
+                // marker cycled).  Name the shape instead.
                 zplot.plotScatter(
                     "Projected Point",
                     f64, 
@@ -1078,6 +1082,7 @@ fn draw_hover_extras(
                         .xv = &xs,
                         .yv = &ys,
                         .line_weight = 4.0,
+                        .marker = .circle,
                         .marker_size = 4.0,
                     },
                 );
