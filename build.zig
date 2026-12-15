@@ -400,9 +400,14 @@ pub fn build(
         .{ .name = "timeline_widget", .module = timeline_widget },
     };
 
-    // phase 2 (not yet ported to Studiola-Zig): curvet, sokol-test,
-    // transformation-visualizer, wrinkles-visual-debugger.  Their sources
-    // in src/ still import zgui_cimgui_implot_sokol.
+    try executable(
+        b,
+        "curvet",
+        "Interactive curve editor and visualizer",
+        "src/curvet.zig",
+        options,
+        common_deps,
+    );
 
     try executable(
         b,

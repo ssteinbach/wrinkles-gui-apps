@@ -30,6 +30,7 @@ Apps:
 
 | step                             | description                                    |
 |----------------------------------|------------------------------------------------|
+| `run-curvet`                     | Interactive curve editor and visualizer        |
 | `run-otio-space-visualizer`      | Visualize OTIO timeline coordinate spaces      |
 
 Pass arguments to an app with `--`, e.g.

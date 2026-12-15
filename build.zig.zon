@@ -4,12 +4,9 @@
     .fingerprint = 0x33ef620815782df8, // Changing this has security and trust implications.
     .minimum_zig_version = "0.17.0",
     .dependencies = .{
-        .wrinkles = .{
-            .path = "../../../Documents/workspace/wrinkles",
-        },
-        .studiola = .{
-            .path = "../Studiola-Zig",
-        },
+        .wrinkles = .{ .path = "../../../Documents/workspace/wrinkles" },
+        .studiola = .{ .path = "../Studiola-Zig" },
+        .LabGL = .{ .path = "../LabGL" },
     },
     .paths = .{
         "build.zig",

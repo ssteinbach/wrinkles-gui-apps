@@ -2,8 +2,8 @@
 
 const std = @import("std");
 
-const ziis = @import("zgui_cimgui_implot_sokol");
-const zgui = ziis.zgui;
+const Studiola = @import("studiola");
+const zgui = Studiola.zgui;
 
 const build_options = @import("build_options");
 const exe_build_options = @import("exe_build_options");
@@ -16,7 +16,15 @@ const topology = @import("topology");
 const DERIVATIVE_STEPS = 10;
 const CURVE_SAMPLE_COUNT = 1000;
 
-const sokol_app_wrapper = ziis.app_wrapper;
+/// `std.fmt.bufPrint` with a zero sentinel (`std.fmt.bufPrintZ` was removed).
+fn bufPrintZ(
+    buf: []u8,
+    comptime fmt: []const u8,
+    args: anytype,
+) std.fmt.BufPrintError![:0]u8
+{
+    return std.fmt.bufPrintSentinel(buf, fmt, args, 0);
+}
 
 const DebugBezierFlags = struct {
     bezier: bool = true,
@@ -283,9 +291,35 @@ const VisState = struct {
     }
 };
 
+/// The Activity state.  Everything lives in the file-level `STATE`, so this is
+/// only the handle Studiola's Activity needs.
+const App = struct {
+    /// Studiola calls this each frame from inside its dockspace.
+    pub fn draw(
+        _: *App,
+        _: *const Studiola.ViewInteraction,
+    ) void
+    {
+        update() catch |err|
+        {
+            std.log.err("draw failed: {t}", .{ err });
+        };
+    }
+};
+
+/// Runs once after the ImGui context exists.
+fn post_init(
+) void
+{
+    // Studiola's app_wrapper destroys the ImPlot context at shutdown but never
+    // creates one (see todo t-studiola-app-wrapper-never-calls-zplot-init);
+    // creating it is a no-op once the host does.
+    zgui.plot.init();
+}
+
 pub fn main(
     init: std.process.Init,
-) !void 
+) !u8 
 {
     const title = (
         "OpenTimelineIO V2 Prototype Bezier Curve Visualizer [" 
@@ -340,12 +374,20 @@ pub fn main(
     defer TMPCURVES.b2c.split_hodograph.deinit(allocator);
     defer STATE.deinit(allocator);
 
-    sokol_app_wrapper.sokol_main(
+    var app: App = .{};
+
+    return Studiola.app_wrapper.main(
+        init,
+        Studiola.Activity(App){
+            .name = "Curve Visualizer",
+            .state = &app,
+            .draw = App.draw,
+        },
         .{
             .title = title,
-            .draw = update,
-            .dimensions = .{ 1600, 1000},
-        }
+            .size = .{ 1600, 1000 },
+            .maybe_post_init = post_init,
+        },
     );
 }
 
@@ -472,7 +514,7 @@ fn plot_knots(
     @memset(&buf, 0);
 
     {
-        const name_ = try std.fmt.bufPrintZ(
+        const name_ = try bufPrintZ(
             &buf,
             "{s}: Bezier Knots",
             .{name}
@@ -506,7 +548,7 @@ fn plot_knots(
         for (endpoints, 0..) 
             |pt, pt_ind| 
         {
-            const label = try std.fmt.bufPrintZ(&buf, "{d}", .{ pt_ind });
+            const label = try bufPrintZ(&buf, "{d}", .{ pt_ind });
             zgui.plot.plotText(
                 label,
                 .{
@@ -529,7 +571,7 @@ fn plot_control_points(
     @memset(&buf, 0);
 
     {
-        const name_ = try std.fmt.bufPrintZ(
+        const name_ = try bufPrintZ(
             &buf,
             "{s}: Bezier Control Points",
             .{name}
@@ -549,7 +591,7 @@ fn plot_control_points(
             {
                 knots_xv[seg_ind * 4 + pt_ind] = pt.in.as(f32);
                 knots_yv[seg_ind * 4 + pt_ind] = pt.out.as(f32);
-                const pt_text = try std.fmt.bufPrintZ(
+                const pt_text = try bufPrintZ(
                     buf[512..],
                     "{d}.{d}: ({d:0.2}, {d:0.2})",
                     .{ seg_ind, pt_ind, pt.in, pt.out },
@@ -604,7 +646,7 @@ fn plot_linear_curve(
     var tmp_buf:[1024:0]u8 = undefined;
     @memset(&tmp_buf, 0);
 
-    const label = try std.fmt.bufPrintZ(
+    const label = try bufPrintZ(
         &tmp_buf,
         "{s}: {d} knots",
         .{ name, lin.knots.len }
@@ -698,7 +740,7 @@ fn plot_bezier_curve(
     var buf:[1024:0]u8 = undefined;
     @memset(&buf, 0);
 
-    const label = try std.fmt.bufPrintZ(
+    const label = try bufPrintZ(
         &buf,
         "{s} [{d} segments]",
         .{ name, crv.segments.len }
@@ -737,7 +779,7 @@ fn plot_bezier_curve(
     {
         const crv_extents = crv.extents();
 
-        const findu_label = try std.fmt.bufPrintZ(
+        const findu_label = try bufPrintZ(
             &buf,
             "{s} findu test",
             .{ name }
@@ -776,17 +818,17 @@ fn plot_bezier_curve(
 
     if (flags.derivatives_ddu or flags.derivatives_dydx) 
     {
-        const deriv_label_ddu = try std.fmt.bufPrintZ(
+        const deriv_label_ddu = try bufPrintZ(
             buf[512..],
             "{s} derivatives (ddu)",
             .{ name }
         );
-        const deriv_label_hodo_ddu = try std.fmt.bufPrintZ(
+        const deriv_label_hodo_ddu = try bufPrintZ(
             buf[700..],
             "{s} derivatives (hodograph ddu)",
             .{ name }
         );
-        const deriv_label_dydx = try std.fmt.bufPrintZ(
+        const deriv_label_dydx = try bufPrintZ(
             &buf,
             "{s} derivatives (dy/dx)",
             .{ name }
@@ -879,7 +921,7 @@ fn plot_bezier_curve(
 
     if (flags.derivatives_dydx_isect) 
     {
-        const deriv_label_isect = try std.fmt.bufPrintZ(
+        const deriv_label_isect = try bufPrintZ(
             buf[512..],
             "{s} derivatives at p0, p3 (dydx)",
             .{ name }
@@ -924,7 +966,7 @@ fn plot_bezier_curve(
 
     if (flags.show_dydx_point) 
     {
-        const decastlejau_label = try std.fmt.bufPrintZ(
+        const decastlejau_label = try bufPrintZ(
             buf[512..],
             "{s} decastlejau at sample_point",
             .{ name }
@@ -1038,7 +1080,7 @@ fn plot_tpa_guts(
         |f| 
     {
         if (@field(flags, f)) {
-            const label =  try std.fmt.bufPrintZ(
+            const label =  try bufPrintZ(
                 &buf,
                 "{s} / {s}",
                 .{ name, f }
@@ -1057,7 +1099,7 @@ fn plot_tpa_guts(
         );
         const a = guts.A.?;
         const baseline_len = guts.C.?.distance(a);
-        const label = try std.fmt.bufPrintZ(
+        const label = try bufPrintZ(
             &buf,
             "A->C length {d}\nt: {d}",
             .{ baseline_len, guts.t.? }
@@ -1075,7 +1117,7 @@ fn plot_tpa_guts(
     if (flags.start and flags.end) {
         try plot_cp_line("start->end", &.{guts.start.?, guts.end.?}, allocator);
         const baseline_len = guts.start.?.distance(guts.end.?);
-        const label = try std.fmt.bufPrintZ(&buf, "start->end length: {d}", .{ baseline_len });
+        const label = try bufPrintZ(&buf, "start->end length: {d}", .{ baseline_len });
         zgui.plot.plotText(
             label,
             .{ 
@@ -1099,7 +1141,7 @@ fn plot_tpa_guts(
             off.out.as(f32) 
         };
 
-        const label =  try std.fmt.bufPrintZ(
+        const label =  try bufPrintZ(
             &buf,
             "{s} / start->start_ddt",
             .{ name }
@@ -1127,7 +1169,7 @@ fn plot_tpa_guts(
             off.out.as(f32) 
         };
 
-        const label =  try std.fmt.bufPrintZ(
+        const label =  try bufPrintZ(
             &buf,
             "{s} / end->end_ddt",
             .{ name }
@@ -1158,7 +1200,7 @@ fn plot_tpa_guts(
             e2.out.as(f32) 
         };
 
-        const label =  try std.fmt.bufPrintZ(
+        const label =  try bufPrintZ(
             &buf,
             "{s} / e1->midpoint->e2",
             .{ name }
@@ -1175,7 +1217,7 @@ fn plot_tpa_guts(
 
         {
             const d = e1.sub(guts.midpoint.?);
-            const d_label = try std.fmt.bufPrintZ(
+            const d_label = try bufPrintZ(
                 &buf,
                 "d/dt: ({d:0.6}, {d:0.6}) len: {d:0.4}",
                 .{d.in, d.out, e1.distance(guts.midpoint.?) },
@@ -1207,7 +1249,7 @@ fn plot_tpa_guts(
             v2.out.as(f32) 
         };
 
-        const label =  try std.fmt.bufPrintZ(
+        const label =  try bufPrintZ(
             &buf,
             "{s} / v1->A->v2",
             .{ name }
@@ -1231,7 +1273,7 @@ fn plot_tpa_guts(
         // const xv = &.{ v1.in,  mid_point.in,  v2.in };
         // const yv = &.{ v1.out, mid_point.out, v2.out };
 
-        const label =  try std.fmt.bufPrintZ(
+        const label =  try bufPrintZ(
             &buf,
             "{s} / c1/c2",
             .{ name }
@@ -1258,7 +1300,7 @@ fn plot_three_point_approx(
 {
     var buf:[1024:0]u8 = undefined;
 
-    const approx_label = try std.fmt.bufPrintZ(
+    const approx_label = try bufPrintZ(
         &buf,
         "{s} / approximation using three point method",
         .{ name }
@@ -1283,7 +1325,7 @@ fn plot_three_point_approx(
             continue;
         }
 
-        const label = try std.fmt.bufPrintZ(
+        const label = try bufPrintZ(
             &buf,
             "{s} three points approximation [u = {d}]",
             .{ name, u }
@@ -1380,7 +1422,7 @@ fn plot_curve(
     // input curve linearized
     if (flags.input_curve.linearized) 
     {
-        const lin_label = try std.fmt.bufPrintZ(
+        const lin_label = try bufPrintZ(
             &buf,
             "{s} / linearized", 
             .{ name }
@@ -1405,7 +1447,7 @@ fn plot_curve(
         defer split.deinit(allocator);
 
         @memset(&buf, 0);
-        const label = try std.fmt.bufPrintZ(
+        const label = try bufPrintZ(
             &buf,
             "{s} / split on critical points", 
             .{ name }
@@ -1443,10 +1485,12 @@ fn update() !void
 fn update_with_error(
 ) !void 
 {
-    zgui.setNextWindowPos(.{ .x = 0.0, .y = 0.0, });
-
     const vp = zgui.getMainViewport();
-    const size = vp.getSize();
+    // the work area, so Studiola's main menu bar stays visible
+    const pos = vp.getWorkPos();
+    const size = vp.getWorkSize();
+
+    zgui.setNextWindowPos(.{ .x = pos[0], .y = pos[1], });
 
     const width:f32 = size[0];
     const height:f32 = size[1];
@@ -1512,7 +1556,7 @@ fn update_with_error(
                 {
                     .curve => |*crv| {
                         std.debug.print("{d}: Bezier Curve / filename: {s}\n", .{op_index, crv.fpath});
-                        const name = try std.fmt.bufPrintZ(
+                        const name = try bufPrintZ(
                             &tmp_buf,
                             "{d}: Bezier Curve / {s}",
                             .{op_index, crv.fpath}
@@ -1673,7 +1717,7 @@ fn update_with_error(
                     .curve => |*crv| {
                         var buf:[1024:0]u8 = undefined;
                         @memset(&buf, 0);
-                        const top_label = try std.fmt.bufPrintZ(
+                        const top_label = try bufPrintZ(
                             &buf,
                             "Curve Settings: {s}",
                             .{ crv.fpath }
@@ -2029,8 +2073,9 @@ fn _parse_args(
     // ignore the app name, always first in args
     _ = args_iter.skip();
 
-    var operations = state.operations;
-    operations = .empty;
+    // append to the state's own list (a copy would be thrown away on return)
+    state.operations = .empty;
+    const operations = &state.operations;
 
     // read all the filepaths from the commandline
     while (args_iter.next()) 
