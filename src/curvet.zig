@@ -1550,12 +1550,9 @@ fn update_with_error(
             for (STATE.operations.items, 0..) 
                 |*visop, op_index| 
             {
-                std.debug.print("index: {d}\n", .{op_index});
-                std.debug.print("tag: {s}\n", .{@tagName(visop.*)});
                 switch (visop.*) 
                 {
                     .curve => |*crv| {
-                        std.debug.print("{d}: Bezier Curve / filename: {s}\n", .{op_index, crv.fpath});
                         const name = try bufPrintZ(
                             &tmp_buf,
                             "{d}: Bezier Curve / {s}",
