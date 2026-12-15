@@ -372,6 +372,10 @@ pub fn main(
 
     defer TMPCURVES.a2b.split_hodograph.deinit(allocator);
     defer TMPCURVES.b2c.split_hodograph.deinit(allocator);
+    // a2b's curve is a static segment (not allocated); everything else here is
+    defer allocator.free(TMPCURVES.a2b.fpath);
+    defer allocator.free(TMPCURVES.b2c.fpath);
+    defer allocator.free(TMPCURVES.b2c.curve.segments);
     defer STATE.deinit(allocator);
 
     var app: App = .{};
