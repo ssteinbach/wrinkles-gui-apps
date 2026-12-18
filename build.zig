@@ -22,10 +22,7 @@ pub const Options = struct {
     /// code check step (for zls)
     all_check_step: *std.Build.Step,
 
-    /// Studiola-Zig's own dependencies, resolved with the same arguments
-    /// so there is one build of each (see Studiola-Zig/build.zig)
-    meshulalab: *std.Build.Dependency,
-    labgl: *std.Build.Dependency,
+    studiola_dep: *std.Build.Dependency,
 };
 
 /// Returns the result of running `git rev-parse HEAD`
@@ -34,7 +31,7 @@ pub fn rev_HEAD(
     io: std.Io,
 ) ![]const u8
 {
-    const max = 1024 ;
+    const max = 1024;
     const dirg = try std.Io.Dir.cwd().openDir(io, ".git", .{});
 
     const head_file = std.mem.trim(
@@ -110,8 +107,7 @@ pub fn executable(
     studiola_build.install_runtime_libraries(
         b,
         exe,
-        options.meshulalab,
-        options.labgl,
+        options.studiola_dep,
     );
 
     // run and install the executable
@@ -153,10 +149,7 @@ pub fn executable(
 
         const docs_step = b.step(
             "docs_exe_" ++ name,
-            (
-                  "Copy documentation artifacts to prefix path for "
-                  ++ name
-            ),
+            ("Copy documentation artifacts to prefix path for " ++ name),
         );
         docs_step.dependOn(&install_docs.step);
     }
@@ -193,8 +186,7 @@ pub fn module_with_tests_and_artifact(
     );
 
     // unit tests for the module
-    const mod_unit_tests = unit_tests:
-    {
+    const mod_unit_tests = unit_tests: {
         const mod_unit_tests = opts.b.addTest(
             .{
                 .name = "test-" ++ name,
@@ -271,32 +263,15 @@ pub fn build(
     );
     const studiola = dep_studiola.module("studiola");
 
-    // the same dependencies, with the same arguments, that Studiola-Zig
-    // builds against, so they resolve to ONE build (one shared imgui)
-    const meshulalab = dep_studiola.builder.dependency(
-        "MeshulaLab",
-        .{ .target = target, .optimize = optimize },
-    );
-    const labgl = dep_studiola.builder.dependency(
-        "LabGL",
-        .{
-            .target = target,
-            .optimize = optimize,
-            .linkage = std.builtin.LinkMode.dynamic,
-        },
-    );
-
     const options = Options{
         .optimize = optimize,
         .target = target,
-        .meshulalab = meshulalab,
-        .labgl = labgl,
+        .studiola_dep = dep_studiola,
         .test_filter = b.option(
             []const u8,
             "test-filter",
             "filter for tests to run",
         ) orelse null,
-
         // steps
         .test_step = b.step(
             "test",
@@ -317,10 +292,7 @@ pub fn build(
         build_options.addOption(
             []const u8,
             "hash",
-            (
-                    rev_HEAD(b.allocator, b.graph.io)
-                    catch "COULDNT READ HASH"
-            ),
+            (rev_HEAD(b.allocator, b.graph.io) catch "COULDNT READ HASH"),
         );
 
         // keeps this options file distinct from Studiola-Zig's, whose
@@ -364,12 +336,10 @@ pub fn build(
     //
     // executables
     //
-    const common_deps:[]const std.Build.Module.Import = &.{
+    const common_deps: []const std.Build.Module.Import = &.{
         .{ .name = "build_options", .module = build_options_mod },
-
         // external deps
         .{ .name = "studiola", .module = studiola },
-
         // wrinkles modules
         .{
             .name = "string_stuff",
@@ -395,7 +365,6 @@ pub fn build(
             .name = "opentimelineio",
             .module = dep_wrinkles.module("opentimelineio"),
         },
-
         // internal deps
         .{ .name = "timeline_widget", .module = timeline_widget },
     };
